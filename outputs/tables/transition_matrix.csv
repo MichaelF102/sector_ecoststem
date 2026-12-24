@@ -1,0 +1,5 @@
+From \ To,Leader,Follower,Stabilizer,Neutral
+Leader,0,1,0,8
+Follower,6,7,0,20
+Stabilizer,0,1,0,3
+Neutral,4,22,3,25
