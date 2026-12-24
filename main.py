@@ -66,6 +66,8 @@ TICKERS: dict[str, str] = {
 ROLES = ("Leader", "Follower", "Stabilizer", "Neutral")
 MONTHS_PER_YEAR = 12  # monthly data: annualise volatility with sqrt(12)
 BOOTSTRAP_DRAWS = 200
+NULL_DRAWS = 1000  # simulated histories for the null benchmark
+NULL_DRAWS_ROBUSTNESS = 300  # per row of the robustness table
 SEED = 15  # serial number of the paper
 
 # Black-and-white encodings for figures.
@@ -470,6 +472,91 @@ def centrality_table(lead: pd.DataFrame, threshold: float) -> pd.DataFrame:
 # --------------------------------------------------------------------------
 
 
+def _role_grid(values: np.ndarray, ends: list[int], p: Params) -> np.ndarray:
+    """Year x sector array of roles; the array-only equivalent of annual_roles."""
+    grid = []
+    for end in ends:
+        w = values[end - p.window:end]
+        lead = _corr_matrix(w[:-p.lag], w[p.lag:], p.method)
+        np.fill_diagonal(lead, np.nan)
+        contemp = _corr_matrix(w, w, p.method)
+        vol = w.std(axis=0, ddof=1) * np.sqrt(MONTHS_PER_YEAR)
+        grid.append(_roles_from_matrices(lead, contemp, vol, p)[0])
+    return np.array(grid)
+
+
+def _grid_stats(grid: np.ndarray) -> dict[str, float]:
+    """Sample-wide summary of one role grid."""
+    shares = [(grid == r).mean(axis=1) for r in ROLES]
+    entropy = -sum(np.where(s > 0, s * np.log(np.where(s > 0, s, 1.0)), 0.0) for s in shares)
+    return {
+        "Mean # Leaders": float((grid == "Leader").sum(axis=1).mean()),
+        "Mean # Followers": float((grid == "Follower").sum(axis=1).mean()),
+        "Mean # Stabilizers": float((grid == "Stabilizer").sum(axis=1).mean()),
+        "Mean H_roles": float(entropy.mean()),
+        "Mean Transition Rate": float((grid[1:] != grid[:-1]).mean()),
+    }
+
+
+def simulate_null(returns: pd.DataFrame, p: Params, null: str, draws: int, seed: int = SEED) -> pd.DataFrame:
+    """Role statistics over simulated histories that contain no lead-lag links.
+
+    ``null="shuffle"`` permutes whole months, the same order for every sector:
+    contemporaneous correlations and volatilities survive, all time ordering is
+    lost. ``null="shift"`` rotates each sector by its own random offset: each
+    sector's own autocorrelation survives, all links between sectors are lost.
+    """
+    rng = np.random.default_rng(seed)
+    values = returns.values
+    n, k = values.shape
+    ends = [returns.index.get_loc(d) + 1 for d in evaluation_dates(returns, p)]
+    rows = []
+    for _ in range(draws):
+        if null == "shuffle":
+            sim = values[rng.permutation(n)]
+        elif null == "shift":
+            offsets = rng.choice(n, size=k, replace=False)  # distinct, so no pair stays aligned
+            sim = np.column_stack([np.roll(values[:, j], offsets[j]) for j in range(k)])
+        else:
+            raise ValueError(f"Unknown null {null!r}")
+        rows.append(_grid_stats(_role_grid(sim, ends, p)))
+    return pd.DataFrame(rows)
+
+
+def _p_value(simulated: pd.Series, observed: float, tail: str) -> float:
+    """One-sided simulation p-value, counting the observed history as one draw."""
+    eps = 1e-12
+    extreme = simulated >= observed - eps if tail == "upper" else simulated <= observed + eps
+    return float((1 + extreme.sum()) / (1 + len(simulated)))
+
+
+def null_benchmark(returns: pd.DataFrame, p: Params = BASELINE, draws: int = NULL_DRAWS) -> pd.DataFrame:
+    """Observed role statistics against what chance alone produces.
+
+    Real structure would show as more roles than chance (upper tail) and as
+    roles that persist, i.e. fewer transitions than chance (lower tail).
+    """
+    ends = [returns.index.get_loc(d) + 1 for d in evaluation_dates(returns, p)]
+    observed = _grid_stats(_role_grid(returns.values, ends, p))
+    labels = {"shuffle": "Months shuffled jointly", "shift": "Sectors shifted independently"}
+    rows = []
+    for null, label in labels.items():
+        sim = simulate_null(returns, p, null, draws)
+        for stat, obs in observed.items():
+            tail = "lower" if stat == "Mean Transition Rate" else "upper"
+            rows.append({
+                "Null": label,
+                "Statistic": stat,
+                "Observed": obs,
+                "Null Mean": sim[stat].mean(),
+                "Null 5%": sim[stat].quantile(0.05),
+                "Null 95%": sim[stat].quantile(0.95),
+                "Tail": tail,
+                "p-value": _p_value(sim[stat], obs, tail),
+            })
+    return pd.DataFrame(rows)
+
+
 def _agreement(a: pd.DataFrame, b: pd.DataFrame) -> float:
     """Share of common sector-years with the same role in two role matrices."""
     years = [y for y in a.columns if y in b.columns]
@@ -513,9 +600,17 @@ def robustness_checks(returns: pd.DataFrame, base: Params = BASELINE) -> pd.Data
     variants += [("Evaluation month", pd.Timestamp(2000, m, 1).strftime("%b"), replace(base, eval_month=m))
                  for m in (3, 6, 9, 12)]
     rows = []
+    null_cache: dict[Params, pd.DataFrame] = {}
     for name, value, p in variants:
         rm, _ = annual_roles(returns, p)
-        rows.append(_summarise(name, value, rm, base_rm))
+        row = _summarise(name, value, rm, base_rm)
+        if p not in null_cache:
+            null_cache[p] = simulate_null(returns, p, "shuffle", NULL_DRAWS_ROBUSTNESS)
+        sim = null_cache[p]
+        for stat, short in (("Mean # Leaders", "Leaders"), ("Mean # Followers", "Followers")):
+            row[f"Null Mean # {short}"] = sim[stat].mean()
+            row[f"p ({short})"] = _p_value(sim[stat], row[stat], "upper")
+        rows.append(row)
         log.info("Robustness %s = %s: %d years", name, value, len(rm.columns))
     return pd.DataFrame(rows)
 
@@ -750,6 +845,10 @@ def run(refresh: bool = False) -> None:
     # Extra: centrality, clearly labelled
     save_table(centrality_table(leadlag_matrix(latest, p.lag), p.leader_threshold), "centrality_extra",
                "EXTRA (not used in role rules): lead-lag graph centrality, latest window")
+
+    # Null benchmark: are there more roles than chance alone produces?
+    save_table(null_benchmark(returns, p), "null_benchmark",
+               f"Observed roles against {NULL_DRAWS} simulated histories with no lead-lag links")
 
     # Robustness
     rob = robustness_checks(returns, p)
