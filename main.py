@@ -64,6 +64,9 @@ TICKERS: dict[str, str] = {
 }
 
 ROLES = ("Leader", "Follower", "Stabilizer", "Neutral")
+# A sector whose usable history ends more than this many months before the
+# longest one is left out, so that one broken feed cannot truncate the study.
+MAX_LOST_MONTHS = 12
 MONTHS_PER_YEAR = 12  # monthly data: annualise volatility with sqrt(12)
 BOOTSTRAP_DRAWS = 200
 NULL_DRAWS = 1000  # simulated histories for the null benchmark
@@ -115,6 +118,12 @@ def download_prices() -> pd.DataFrame:
     return close
 
 
+def drop_partial_month(prices: pd.DataFrame) -> pd.DataFrame:
+    """Drop bars of the current, unfinished month (index = month starts)."""
+    this_month = pd.Timestamp.today().normalize().replace(day=1)
+    return prices[prices.index < this_month]
+
+
 def load_prices(refresh: bool = False) -> pd.DataFrame:
     """Monthly closes, one column per ticker, indexed by month start.
 
@@ -125,7 +134,9 @@ def load_prices(refresh: bool = False) -> pd.DataFrame:
     if PRICE_CACHE.exists() and not refresh:
         prices = pd.read_csv(PRICE_CACHE, index_col="Date", parse_dates=True)
     else:
-        prices = download_prices()
+        # Drop the unfinished month before caching: once the calendar moves on,
+        # a cached partial bar cannot be told apart from a month-end close.
+        prices = drop_partial_month(download_prices())
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         prices.to_csv(PRICE_CACHE)
         log.info("Cached prices to %s", PRICE_CACHE)
@@ -137,13 +148,11 @@ def load_prices(refresh: bool = False) -> pd.DataFrame:
         override = pd.read_csv(path, parse_dates=["Date"], dayfirst=True)
         override = override.set_index("Date")["Close"].sort_index()
         monthly = override.resample("MS").last().dropna()  # aligned to Yahoo's month-start stamps
+        prices = prices.reindex(prices.index.union(monthly.index))
         prices.loc[monthly.index, ticker] = monthly
         log.info("Applied %d official monthly closes for %s from %s", len(monthly), ticker, path.name)
 
-    prices = prices.sort_index()
-    # A monthly bar for the current month is a partial month: drop it.
-    this_month = pd.Timestamp.today().normalize().replace(day=1)
-    prices = prices[prices.index < this_month]
+    prices = drop_partial_month(prices.sort_index())  # an override may hold one too
     # Yahoo stamps a monthly bar with the first day of the month; the value is
     # that month's last close, so label it with the month-end.
     prices.index = prices.index + pd.offsets.MonthEnd(0)
@@ -151,13 +160,9 @@ def load_prices(refresh: bool = False) -> pd.DataFrame:
     return prices
 
 
-def common_sample(prices: pd.DataFrame) -> pd.DataFrame:
-    """Restrict to the longest span over which all ten series are gap-free.
-
-    Each series counts from its first valid month to the month before its
-    first gap; the common sample is the intersection of those spans.
-    """
-    starts, ends = {}, {}
+def usable_spans(prices: pd.DataFrame) -> pd.DataFrame:
+    """Per-ticker coverage: first month, last month before the first gap, gaps."""
+    rows = {}
     for ticker in prices.columns:
         s = prices[ticker]
         first = s.first_valid_index()
@@ -165,18 +170,38 @@ def common_sample(prices: pd.DataFrame) -> pd.DataFrame:
             raise RuntimeError(f"No data for {ticker}")
         tail = s.loc[first:]
         gaps = tail.index[tail.isna()]
-        starts[ticker] = first
-        ends[ticker] = tail.index[tail.index < gaps[0]][-1] if len(gaps) else tail.index[-1]
-        if len(gaps):
-            log.warning(
-                "%s has %d missing months from %s; its usable span ends %s",
-                ticker, len(gaps), gaps[0].strftime("%d-%m-%Y"), ends[ticker].strftime("%d-%m-%Y"),
-            )
-    start, end = max(starts.values()), min(ends.values())
-    sample = prices.loc[start:end]
+        end = tail.index[tail.index < gaps[0]][-1] if len(gaps) else tail.index[-1]
+        rows[ticker] = {"First": first, "Usable End": end, "Missing Months": len(gaps)}
+    spans = pd.DataFrame.from_dict(rows, orient="index")
+    latest = spans["Usable End"].max()
+    lost = (latest.year - spans["Usable End"].dt.year) * 12 + latest.month - spans["Usable End"].dt.month
+    spans["Included"] = lost <= MAX_LOST_MONTHS
+    return spans
+
+
+def common_sample(prices: pd.DataFrame, keep_all: bool = False) -> pd.DataFrame:
+    """Restrict to the longest span over which every included series is gap-free.
+
+    Each series counts from its first valid month to the month before its
+    first gap; the common sample is the intersection of those spans. Sectors
+    whose span ends more than ``MAX_LOST_MONTHS`` before the longest one are
+    left out unless ``keep_all`` is set. Filling the gap with an override file
+    brings such a sector back automatically.
+    """
+    spans = usable_spans(prices)
+    for ticker, row in spans[spans["Missing Months"] > 0].iterrows():
+        log.warning(
+            "%s has %d missing months; its usable span ends %s (%s)",
+            ticker, row["Missing Months"], row["Usable End"].strftime("%d-%m-%Y"),
+            "kept" if keep_all or row["Included"] else "left out of the sample",
+        )
+    if not keep_all:
+        spans = spans[spans["Included"]]
+    start, end = spans["First"].max(), spans["Usable End"].min()
+    sample = prices.loc[start:end, list(spans.index)]
     log.info(
-        "Common sample %s to %s: %d months",
-        start.strftime("%d-%m-%Y"), end.strftime("%d-%m-%Y"), len(sample),
+        "Common sample %s to %s: %d sectors, %d months",
+        start.strftime("%d-%m-%Y"), end.strftime("%d-%m-%Y"), sample.shape[1], len(sample),
     )
     return sample
 
@@ -190,7 +215,8 @@ def log_returns(prices: pd.DataFrame) -> pd.DataFrame:
 def data_summary(prices: pd.DataFrame, returns: pd.DataFrame) -> pd.DataFrame:
     """Per-sector data description for the Data section."""
     rows = []
-    for ticker, name in TICKERS.items():
+    for ticker in prices.columns:
+        name = TICKERS[ticker]
         r = returns[name]
         rows.append({
             "Ticker": ticker,
@@ -244,7 +270,7 @@ def leadlag_matrix(window: pd.DataFrame, lag: int, method: str = "pearson") -> p
 
 
 def rolling_pair_correlations(returns: pd.DataFrame, window: int, method: str = "pearson") -> pd.DataFrame:
-    """Rolling contemporaneous correlation for all 45 sector pairs."""
+    """Rolling contemporaneous correlation for every sector pair."""
     pairs = list(combinations(returns.columns, 2))
     out = {}
     for end in range(window, len(returns) + 1):
@@ -254,7 +280,7 @@ def rolling_pair_correlations(returns: pd.DataFrame, window: int, method: str = 
 
 
 def rolling_leadlag(returns: pd.DataFrame, window: int, lag: int, method: str = "pearson") -> pd.DataFrame:
-    """Rolling lead-lag correlation for all 90 directed pairs at one lag."""
+    """Rolling lead-lag correlation for every directed pair at one lag."""
     pairs = [(a, b) for a in returns.columns for b in returns.columns if a != b]
     out = {}
     for end in range(window, len(returns) + 1):
@@ -500,6 +526,12 @@ def _grid_stats(grid: np.ndarray) -> dict[str, float]:
     }
 
 
+def observed_stats(returns: pd.DataFrame, p: Params = BASELINE) -> dict[str, float]:
+    """Sample-wide role statistics of the real history."""
+    ends = [returns.index.get_loc(d) + 1 for d in evaluation_dates(returns, p)]
+    return _grid_stats(_role_grid(returns.values, ends, p))
+
+
 def simulate_null(returns: pd.DataFrame, p: Params, null: str, draws: int, seed: int = SEED) -> pd.DataFrame:
     """Role statistics over simulated histories that contain no lead-lag links.
 
@@ -538,8 +570,7 @@ def null_benchmark(returns: pd.DataFrame, p: Params = BASELINE, draws: int = NUL
     Real structure would show as more roles than chance (upper tail) and as
     roles that persist, i.e. fewer transitions than chance (lower tail).
     """
-    ends = [returns.index.get_loc(d) + 1 for d in evaluation_dates(returns, p)]
-    observed = _grid_stats(_role_grid(returns.values, ends, p))
+    observed = observed_stats(returns, p)
     labels = {"shuffle": "Months shuffled jointly", "shift": "Sectors shifted independently"}
     rows = []
     for null, label in labels.items():
@@ -562,9 +593,10 @@ def null_benchmark(returns: pd.DataFrame, p: Params = BASELINE, draws: int = NUL
 def _agreement(a: pd.DataFrame, b: pd.DataFrame) -> float:
     """Share of common sector-years with the same role in two role matrices."""
     years = [y for y in a.columns if y in b.columns]
-    if not years:
+    sectors = [x for x in a.index if x in b.index]
+    if not years or not sectors:
         return np.nan
-    return float((a[years] == b[years]).values.mean())
+    return float((a.loc[sectors, years] == b.loc[sectors, years]).values.mean())
 
 
 def _summarise(name: str, value: str, rm: pd.DataFrame, base: pd.DataFrame) -> dict:
@@ -589,8 +621,13 @@ def _summarise(name: str, value: str, rm: pd.DataFrame, base: pd.DataFrame) -> d
     }
 
 
-def robustness_checks(returns: pd.DataFrame, base: Params = BASELINE) -> pd.DataFrame:
-    """Re-run the role classification over every range in the brief."""
+def robustness_checks(returns: pd.DataFrame, base: Params = BASELINE,
+                      alt_samples: dict[str, pd.DataFrame] | None = None) -> pd.DataFrame:
+    """Re-run the role classification over every range in the brief.
+
+    ``alt_samples`` maps a label to an alternative return sample, each run once
+    at the baseline parameters.
+    """
     base_rm, _ = annual_roles(returns, base)
     variants: list[tuple[str, str, Params]] = [("Baseline", "-", base)]
     variants += [("Rolling window", f"{w} months", replace(base, window=w)) for w in (12, 18, 24, 36)]
@@ -601,14 +638,17 @@ def robustness_checks(returns: pd.DataFrame, base: Params = BASELINE) -> pd.Data
     variants += [("Correlation measure", m.title(), replace(base, method=m)) for m in ("pearson", "spearman")]
     variants += [("Evaluation month", pd.Timestamp(2000, m, 1).strftime("%b"), replace(base, eval_month=m))
                  for m in (3, 6, 9, 12)]
+    runs = [(name, value, p, returns) for name, value, p in variants]
+    runs += [("Sector sample", label, base, alt) for label, alt in (alt_samples or {}).items()]
     rows = []
-    null_cache: dict[Params, pd.DataFrame] = {}
-    for name, value, p in variants:
-        rm, _ = annual_roles(returns, p)
+    null_cache: dict[tuple[Params, int], pd.DataFrame] = {}
+    for name, value, p, data in runs:
+        rm, _ = annual_roles(data, p)
         row = _summarise(name, value, rm, base_rm)
-        if p not in null_cache:
-            null_cache[p] = simulate_null(returns, p, "shuffle", NULL_DRAWS)
-        sim = null_cache[p]
+        key = (p, id(data))
+        if key not in null_cache:
+            null_cache[key] = simulate_null(data, p, "shuffle", NULL_DRAWS)
+        sim = null_cache[key]
         for stat, short in (("Mean # Leaders", "Leaders"), ("Mean # Followers", "Followers")):
             row[f"Null Mean # {short}"] = sim[stat].mean()
             row[f"p ({short})"] = _p_value(sim[stat], row[stat], "upper")
@@ -640,7 +680,7 @@ def leadlag_ci_table(window: pd.DataFrame, lag: int, threshold: float) -> pd.Dat
     """Directed pairs above the threshold, with Fisher-z 95% intervals.
 
     Also flags pairs whose interval excludes zero, to show how many of the
-    90 directed lead-lag links survive sampling noise.
+    directed lead-lag links survive sampling noise.
     """
     lead = leadlag_matrix(window, lag)
     n = len(window) - lag
@@ -769,6 +809,72 @@ def plot_diversity(div: pd.DataFrame, ax: plt.Axes | None = None) -> plt.Figure:
     return fig
 
 
+def plot_null_histogram(simulated: pd.Series, observed: float, xlabel: str) -> plt.Figure:
+    """Simulated distribution of one role statistic with the observed value marked."""
+    fig, ax = plt.subplots(figsize=(4.2, 3.0))
+    ax.hist(simulated, bins=20, color="0.75", edgecolor="white", linewidth=1)
+    ax.axvline(observed, color="black", linewidth=2)
+    ax.annotate(f"Observed {observed:.2f}", (observed, 1), xycoords=("data", "axes fraction"),
+                xytext=(0, 4), textcoords="offset points", ha="center", va="bottom")
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel("Simulated histories")
+    ax.spines[["top", "right"]].set_visible(False)
+    return fig
+
+
+def plot_robustness(rob: pd.DataFrame, role: str) -> plt.Figure:
+    """Observed against chance count of ``role`` ("Leaders" or "Followers") per setting."""
+    y = np.arange(len(rob))
+    obs, null = rob[f"Mean # {role}"], rob[f"Null Mean # {role}"]
+    fig, ax = plt.subplots(figsize=(6, 0.3 * len(rob) + 1.2))
+    ax.hlines(y, np.minimum(obs, null), np.maximum(obs, null), color="0.7", linewidth=1.5, zorder=1)
+    ax.scatter(null, y, s=45, facecolor="white", edgecolor="black", label="Expected by chance", zorder=2)
+    ax.scatter(obs, y, s=45, color="black", label="Observed", zorder=3)
+    labels = [n if v == "-" else f"{n}: {v}" for n, v in zip(rob["Parameter"], rob["Value"])]
+    ax.set_yticks(y, labels)
+    ax.invert_yaxis()
+    ax.set_xlim(left=0)
+    ax.set_xlabel(f"{role} per year")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2)
+    return fig
+
+
+def plot_rolling_correlation(rho: pd.Series, n: int, title: str) -> plt.Figure:
+    """Rolling correlation with its Fisher-z 95% band (n observations per window)."""
+    band = np.array([fisher_ci(r, n) for r in rho])
+    fig, ax = plt.subplots(figsize=(6.4, 2.8))
+    ax.fill_between(rho.index, band[:, 0], band[:, 1], color="0.85", linewidth=0, label="95% interval")
+    ax.plot(rho.index, rho, color="black", linewidth=2, label="Correlation")
+    ax.axhline(0, color="black", linewidth=0.8, linestyle="--")
+    ax.set_ylim(-1, 1)
+    ax.set_xlabel("Window end")
+    ax.set_ylabel("Correlation")
+    ax.set_title(title, pad=22)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.5, 0.98), ncol=2)
+    return fig
+
+
+def plot_coverage(prices: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> plt.Figure:
+    """Months with a close for each sector; dashed lines bound the common sample."""
+    fig, ax = plt.subplots(figsize=(9, 3.6))
+    for y, ticker in enumerate(prices.columns):
+        has_data = prices[ticker].notna()
+        run_id = (has_data != has_data.shift()).cumsum()  # one bar per unbroken run
+        runs = [g.index for _, g in has_data[has_data].groupby(run_id[has_data])]
+        starts = [r[0] - pd.offsets.MonthBegin(1) for r in runs]
+        spans = [(first, r[-1] - first) for first, r in zip(starts, runs)]
+        ax.broken_barh(spans, (y - 0.3, 0.6), color="0.55", linewidth=0)
+    for edge in (start, end):
+        ax.axvline(edge, color="black", linestyle="--", linewidth=1)
+    ax.set_yticks(range(prices.shape[1]), [TICKERS[t] for t in prices.columns])
+    ax.invert_yaxis()
+    ax.set_xlabel("Month")
+    ax.spines[["top", "right"]].set_visible(False)
+    return fig
+
+
 # --------------------------------------------------------------------------
 # Output helpers
 # --------------------------------------------------------------------------
@@ -809,7 +915,8 @@ def save_figure(fig: plt.Figure, name: str) -> None:
 
 def run(refresh: bool = False) -> None:
     _bw_style()
-    prices = common_sample(load_prices(refresh=refresh))
+    all_prices = load_prices(refresh=refresh)
+    prices = common_sample(all_prices)
     returns = log_returns(prices)
     p = BASELINE
 
@@ -855,7 +962,12 @@ def run(refresh: bool = False) -> None:
                f"Observed roles against {NULL_DRAWS} simulated histories with no lead-lag links")
 
     # Robustness
-    rob = robustness_checks(returns, p)
+    alt_samples = {}
+    if prices.shape[1] < all_prices.shape[1]:
+        full = common_sample(all_prices, keep_all=True)
+        label = f"All {full.shape[1]} sectors, to {full.index[-1].strftime('%m-%Y')}"
+        alt_samples[label] = log_returns(full)
+    rob = robustness_checks(returns, p, alt_samples)
     save_table(rob, "robustness", "Robustness checks. Main conclusion tested: " + MAIN_CONCLUSION.replace("%", "\\%"))
     save_table(lag_consistency(returns, p), "lag_consistency", "Role agreement across lags")
     save_table(leadlag_ci_table(latest, p.lag, p.leader_threshold), "leadlag_ci",

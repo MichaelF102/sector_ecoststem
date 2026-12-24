@@ -6,29 +6,30 @@
 \toprule
 Parameter & Value & Years & Mean \# Leaders & Years with No Leader & Mean \# Followers & Mean \# Stabilizers & Mean H\_roles & Mean Transition Rate & Agreement with Baseline & Ever Leader & Ever Stabilizer & Null Mean \# Leaders & p (Leaders) & Null Mean \# Followers & p (Followers) & Main Conclusion \\
 \midrule
-Baseline & - & 11 & 1.00 & 3 & 3.27 & 0.36 & 0.78 & 0.68 & 1.00 & Auto, Energy, IT, Infra, Media, Metal, Pharma & FMCG, Pharma & 1.84 & 0.94 & 2.36 & 0.09 & Holds \\
-Rolling window & 12 months & 11 & 1.00 & 3 & 3.27 & 0.36 & 0.78 & 0.68 & 1.00 & Auto, Energy, IT, Infra, Media, Metal, Pharma & FMCG, Pharma & 1.84 & 0.94 & 2.36 & 0.09 & Holds \\
-Rolling window & 18 months & 10 & 0.90 & 6 & 0.80 & 0.40 & 0.47 & 0.30 & 0.59 & Auto, Energy, FMCG, IT, Metal, Pharma, Realty & FMCG, IT, Pharma & 1.11 & 0.64 & 1.78 & 0.93 & Holds \\
-Rolling window & 24 months & 10 & 0.20 & 8 & 0.60 & 0.20 & 0.24 & 0.18 & 0.61 & Auto, IT & Pharma & 0.67 & 0.90 & 1.28 & 0.85 & Holds \\
-Rolling window & 36 months & 9 & 0.11 & 8 & 0.33 & 0.56 & 0.26 & 0.16 & 0.59 & Media & IT, Pharma & 0.26 & 0.70 & 0.63 & 0.68 & Holds \\
-Leader threshold & 0.20 & 11 & 3.36 & 0 & 3.00 & 0.27 & 1.04 & 0.65 & 0.60 & Auto, Bank, Energy, FMCG, IT, Infra, Media, Metal, Pharma, Realty & FMCG & 3.16 & 0.40 & 2.70 & 0.34 & Holds \\
-Leader threshold & 0.30 & 11 & 1.00 & 3 & 3.27 & 0.36 & 0.78 & 0.68 & 1.00 & Auto, Energy, IT, Infra, Media, Metal, Pharma & FMCG, Pharma & 1.84 & 0.94 & 2.36 & 0.09 & Holds \\
-Leader threshold & 0.40 & 11 & 0.64 & 5 & 2.09 & 0.45 & 0.64 & 0.53 & 0.83 & Auto, Energy, IT, Media, Metal, Pharma & FMCG, Pharma & 0.90 & 0.77 & 1.64 & 0.24 & Holds \\
-Minimum sectors led & 2 & 11 & 2.45 & 0 & 2.18 & 0.45 & 1.01 & 0.66 & 0.71 & Auto, Bank, Energy, FMCG, IT, Infra, Media, Metal, Pharma, Realty & FMCG, Pharma & 2.99 & 0.77 & 1.79 & 0.25 & Holds \\
-Minimum sectors led & 3 & 11 & 1.00 & 3 & 3.27 & 0.36 & 0.78 & 0.68 & 1.00 & Auto, Energy, IT, Infra, Media, Metal, Pharma & FMCG, Pharma & 1.84 & 0.94 & 2.36 & 0.09 & Holds \\
-Minimum sectors led & 4 & 11 & 0.64 & 5 & 2.82 & 0.45 & 0.63 & 0.63 & 0.90 & Auto, Energy, IT, Media, Metal, Pharma & FMCG, Pharma & 1.19 & 0.90 & 2.44 & 0.34 & Holds \\
-Stabilizer cap & 0.15 & 11 & 1.00 & 3 & 3.27 & 0.09 & 0.71 & 0.64 & 0.97 & Auto, Energy, IT, Infra, Media, Metal, Pharma & FMCG & 1.84 & 0.94 & 2.36 & 0.09 & Holds \\
-Stabilizer cap & 0.20 & 11 & 1.00 & 3 & 3.27 & 0.36 & 0.78 & 0.68 & 1.00 & Auto, Energy, IT, Infra, Media, Metal, Pharma & FMCG, Pharma & 1.84 & 0.94 & 2.36 & 0.09 & Holds \\
-Stabilizer cap & 0.25 & 11 & 1.00 & 3 & 3.27 & 0.45 & 0.78 & 0.70 & 0.99 & Auto, Energy, IT, Infra, Media, Metal, Pharma & FMCG, IT, Pharma & 1.84 & 0.94 & 2.36 & 0.09 & Holds \\
-Lead-lag lag & 1 month & 11 & 1.00 & 3 & 3.27 & 0.36 & 0.78 & 0.68 & 1.00 & Auto, Energy, IT, Infra, Media, Metal, Pharma & FMCG, Pharma & 1.84 & 0.94 & 2.36 & 0.09 & Holds \\
-Lead-lag lag & 2 months & 11 & 1.27 & 3 & 3.27 & 0.18 & 0.73 & 0.72 & 0.48 & Auto, Bank, Energy, FMCG, IT, Infra, Media, Pharma, Realty & FMCG, Pharma & 2.09 & 0.92 & 2.38 & 0.10 & Holds \\
-Lead-lag lag & 3 months & 11 & 3.73 & 2 & 2.00 & 0.18 & 0.78 & 0.69 & 0.37 & Auto, Bank, Energy, FMCG, IT, Infra, Media, Metal, Pharma, Realty & FMCG, Pharma & 2.43 & 0.05 & 2.46 & 0.79 & Does not hold \\
-Correlation measure & Pearson & 11 & 1.00 & 3 & 3.27 & 0.36 & 0.78 & 0.68 & 1.00 & Auto, Energy, IT, Infra, Media, Metal, Pharma & FMCG, Pharma & 1.84 & 0.94 & 2.36 & 0.09 & Holds \\
-Correlation measure & Spearman & 11 & 1.82 & 2 & 2.91 & 0.36 & 0.89 & 0.71 & 0.75 & Auto, Energy, FMCG, IT, Infra, Media, Metal, Pharma, Realty & FMCG, IT, Pharma & 1.88 & 0.55 & 2.33 & 0.20 & Holds \\
-Evaluation month & Mar & 11 & 2.73 & 1 & 2.91 & 0.27 & 0.83 & 0.74 & 0.39 & Auto, Bank, Energy, FMCG, IT, Infra, Media, Metal, Pharma, Realty & FMCG, IT, Pharma & 1.83 & 0.08 & 2.38 & 0.23 & Holds \\
-Evaluation month & Jun & 10 & 1.80 & 2 & 2.30 & 0.10 & 0.79 & 0.57 & 0.52 & Auto, Bank, Energy, FMCG, IT, Media, Metal, Pharma, Realty & Pharma & 1.85 & 0.52 & 2.38 & 0.56 & Holds \\
-Evaluation month & Sep & 11 & 1.09 & 4 & 2.45 & 0.18 & 0.67 & 0.64 & 0.78 & Auto, FMCG, IT, Infra, Media, Metal, Pharma & FMCG, Pharma & 1.85 & 0.93 & 2.38 & 0.48 & Holds \\
-Evaluation month & Dec & 11 & 1.00 & 3 & 3.27 & 0.36 & 0.78 & 0.68 & 1.00 & Auto, Energy, IT, Infra, Media, Metal, Pharma & FMCG, Pharma & 1.84 & 0.94 & 2.36 & 0.09 & Holds \\
+Baseline & - & 14 & 1.00 & 5 & 2.43 & 0.29 & 0.72 & 0.68 & 1.00 & Auto, Bank, Energy, IT, Metal, Pharma, Realty & FMCG, Pharma & 1.45 & 0.84 & 2.09 & 0.28 & Holds \\
+Rolling window & 12 months & 14 & 1.00 & 5 & 2.43 & 0.29 & 0.72 & 0.68 & 1.00 & Auto, Bank, Energy, IT, Metal, Pharma, Realty & FMCG, Pharma & 1.45 & 0.84 & 2.09 & 0.28 & Holds \\
+Rolling window & 18 months & 13 & 0.85 & 7 & 1.38 & 0.23 & 0.53 & 0.40 & 0.60 & Auto, Energy, FMCG, IT, Metal, Pharma, Realty & FMCG, IT, Pharma & 0.91 & 0.54 & 1.55 & 0.60 & Holds \\
+Rolling window & 24 months & 13 & 0.38 & 9 & 1.00 & 0.08 & 0.32 & 0.24 & 0.59 & Auto, IT, Pharma, Realty & Pharma & 0.56 & 0.66 & 1.09 & 0.53 & Holds \\
+Rolling window & 36 months & 12 & 0.08 & 11 & 0.25 & 0.42 & 0.21 & 0.09 & 0.61 & Realty & IT, Pharma & 0.24 & 0.74 & 0.54 & 0.73 & Holds \\
+Leader threshold & 0.20 & 14 & 3.29 & 0 & 2.71 & 0.21 & 1.03 & 0.74 & 0.60 & Auto, Bank, Energy, FMCG, IT, Infra, Metal, Pharma, Realty & FMCG & 2.55 & 0.13 & 2.57 & 0.42 & Holds \\
+Leader threshold & 0.30 & 14 & 1.00 & 5 & 2.43 & 0.29 & 0.72 & 0.68 & 1.00 & Auto, Bank, Energy, IT, Metal, Pharma, Realty & FMCG, Pharma & 1.45 & 0.84 & 2.09 & 0.28 & Holds \\
+Leader threshold & 0.40 & 14 & 0.57 & 6 & 2.00 & 0.29 & 0.62 & 0.54 & 0.85 & Auto, Energy, IT, Metal, Pharma, Realty & FMCG, Pharma & 0.70 & 0.66 & 1.39 & 0.14 & Holds \\
+Minimum sectors led & 2 & 14 & 2.36 & 1 & 2.14 & 0.29 & 0.93 & 0.68 & 0.75 & Auto, Bank, Energy, FMCG, IT, Infra, Metal, Pharma, Realty & FMCG, Pharma & 2.41 & 0.54 & 1.73 & 0.20 & Holds \\
+Minimum sectors led & 3 & 14 & 1.00 & 5 & 2.43 & 0.29 & 0.72 & 0.68 & 1.00 & Auto, Bank, Energy, IT, Metal, Pharma, Realty & FMCG, Pharma & 1.45 & 0.84 & 2.09 & 0.28 & Holds \\
+Minimum sectors led & 4 & 14 & 0.64 & 6 & 2.36 & 0.29 & 0.63 & 0.60 & 0.90 & Auto, Energy, IT, Metal, Pharma, Realty & FMCG, Pharma & 0.91 & 0.77 & 2.03 & 0.31 & Holds \\
+Stabilizer cap & 0.15 & 14 & 1.00 & 5 & 2.43 & 0.07 & 0.66 & 0.64 & 0.98 & Auto, Bank, Energy, IT, Metal, Pharma, Realty & Pharma & 1.45 & 0.84 & 2.09 & 0.28 & Holds \\
+Stabilizer cap & 0.20 & 14 & 1.00 & 5 & 2.43 & 0.29 & 0.72 & 0.68 & 1.00 & Auto, Bank, Energy, IT, Metal, Pharma, Realty & FMCG, Pharma & 1.45 & 0.84 & 2.09 & 0.28 & Holds \\
+Stabilizer cap & 0.25 & 14 & 1.00 & 5 & 2.43 & 0.36 & 0.72 & 0.69 & 0.99 & Auto, Bank, Energy, IT, Metal, Pharma, Realty & FMCG, IT, Pharma & 1.45 & 0.84 & 2.09 & 0.28 & Holds \\
+Lead-lag lag & 1 month & 14 & 1.00 & 5 & 2.43 & 0.29 & 0.72 & 0.68 & 1.00 & Auto, Bank, Energy, IT, Metal, Pharma, Realty & FMCG, Pharma & 1.45 & 0.84 & 2.09 & 0.28 & Holds \\
+Lead-lag lag & 2 months & 14 & 1.21 & 6 & 2.50 & 0.07 & 0.56 & 0.73 & 0.52 & Auto, Bank, Energy, FMCG, IT, Infra, Metal, Pharma, Realty & FMCG & 1.67 & 0.82 & 2.20 & 0.33 & Holds \\
+Lead-lag lag & 3 months & 14 & 2.57 & 5 & 2.07 & 0.21 & 0.61 & 0.74 & 0.38 & Auto, Bank, Energy, FMCG, IT, Infra, Metal, Pharma, Realty & FMCG, Pharma & 1.93 & 0.14 & 2.23 & 0.64 & Holds \\
+Correlation measure & Pearson & 14 & 1.00 & 5 & 2.43 & 0.29 & 0.72 & 0.68 & 1.00 & Auto, Bank, Energy, IT, Metal, Pharma, Realty & FMCG, Pharma & 1.45 & 0.84 & 2.09 & 0.28 & Holds \\
+Correlation measure & Spearman & 14 & 1.57 & 3 & 2.64 & 0.36 & 0.87 & 0.74 & 0.67 & Auto, Energy, FMCG, IT, Infra, Metal, Pharma, Realty & FMCG, IT, Pharma & 1.49 & 0.43 & 2.08 & 0.18 & Holds \\
+Evaluation month & Mar & 14 & 1.93 & 4 & 2.64 & 0.29 & 0.66 & 0.71 & 0.38 & Auto, Bank, Energy, FMCG, IT, Infra, Metal, Pharma, Realty & FMCG, IT, Pharma & 1.45 & 0.16 & 2.11 & 0.17 & Holds \\
+Evaluation month & Jun & 14 & 1.71 & 3 & 2.50 & 0.07 & 0.76 & 0.61 & 0.60 & Auto, Bank, Energy, FMCG, IT, Metal, Pharma, Realty & Pharma & 1.45 & 0.30 & 2.12 & 0.27 & Holds \\
+Evaluation month & Sep & 15 & 1.07 & 5 & 2.13 & 0.20 & 0.71 & 0.63 & 0.71 & Auto, Bank, Energy, FMCG, IT, Infra, Metal, Pharma, Realty & FMCG, IT, Pharma & 1.45 & 0.81 & 2.11 & 0.49 & Holds \\
+Evaluation month & Dec & 14 & 1.00 & 5 & 2.43 & 0.29 & 0.72 & 0.68 & 1.00 & Auto, Bank, Energy, IT, Metal, Pharma, Realty & FMCG, Pharma & 1.45 & 0.84 & 2.09 & 0.28 & Holds \\
+Sector sample & All 10 sectors, to 05-2023 & 11 & 1.00 & 3 & 3.27 & 0.36 & 0.78 & 0.68 & 0.95 & Auto, Energy, IT, Infra, Media, Metal, Pharma & FMCG, Pharma & 1.84 & 0.94 & 2.36 & 0.09 & Holds \\
 \bottomrule
 \end{tabular}
 \end{table}

@@ -2,21 +2,22 @@
 
 Run:  streamlit run app.py
 
-All computation comes from main.py; this file only wires the controls to it
-and lays out the results.
+All computation comes from main.py. This file holds the ecosystem page and the
+navigation; the other pages are in ``views/`` and shared loaders in
+``dashboard.py``.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
 from pyvis.network import Network
 
 import main as eco
+from dashboard import load_returns, sample_note, show_figure
 
 
 PYVIS_SHAPE = {"Leader": "triangle", "Follower": "dot", "Stabilizer": "square", "Neutral": "diamond"}
@@ -26,11 +27,6 @@ PYVIS_FILL = {"Leader": "#000000", "Follower": "#ffffff", "Stabilizer": "#999999
 # --------------------------------------------------------------------------
 # Cached computation (all of it from main.py)
 # --------------------------------------------------------------------------
-
-
-@st.cache_data(show_spinner="Loading monthly sector closes")
-def load_returns() -> pd.DataFrame:
-    return eco.log_returns(eco.common_sample(eco.load_prices()))
 
 
 def _params(lag: int, threshold: float, cap: float) -> eco.Params:
@@ -83,11 +79,6 @@ def network_html(lead: pd.DataFrame, table: pd.DataFrame, threshold: float) -> s
     return net.generate_html()
 
 
-def show_figure(fig: plt.Figure) -> None:
-    st.pyplot(fig, clear_figure=True)
-    plt.close(fig)
-
-
 def format_table(table: pd.DataFrame) -> pd.DataFrame:
     shown = table[["Sector", "Role", "Avg Forward Cross-Corr", "Avg Lagged Corr", "Annualised Vol",
                    "Classification Confidence", "Sectors Led", "Avg |Contemp Corr|"]].copy()
@@ -98,15 +89,15 @@ def format_table(table: pd.DataFrame) -> pd.DataFrame:
     return shown
 
 
-def main() -> None:
-    st.set_page_config(page_title="Sector Ecosystem Model", layout="wide")
-    eco._bw_style()
+def ecosystem_page() -> None:
     st.title("Sector Ecosystem Model")
-    st.caption("PULSE Papers, Serial 15, Volume V: Renewal. Ten Nifty sector indices, monthly log returns, "
+    st.caption(f"PULSE Papers, Serial 15, Volume V: Renewal. {load_returns().shape[1]} Nifty sector indices, "
+               "monthly log returns, "
                "12-month rolling windows. Roles follow the threshold rules of the paper; the network is a "
                "visualisation, not a centrality model.")
 
-    returns = load_returns()
+    st.info("At the baseline settings, roles this frequent also appear in random data. "
+            "See **Signal or noise** before reading anything into a single year.")
 
     with st.sidebar:
         st.header("Controls")
@@ -121,10 +112,7 @@ def main() -> None:
         role_matrix, diversity = roles_by_year(lag, threshold, cap)
         years = list(role_matrix.columns)
         year = st.selectbox("Year for role snapshot", years, index=len(years) - 1)
-        first_close = returns.index[0] - pd.offsets.MonthEnd(1)
-        st.caption(f"Monthly closes {first_close.strftime('%d-%m-%Y')} to "
-                   f"{returns.index[-1].strftime('%d-%m-%Y')} ({len(returns)} monthly returns). "
-                   "Yahoo has no Nifty Media data after 05-2023.")
+        st.caption(sample_note())
 
     table, lead, end_label = year_snapshot(year, lag, threshold, cap)
 
@@ -159,6 +147,18 @@ def main() -> None:
     if np.all(table["Role"] == "Neutral"):
         st.info("Every sector is Neutral in this window: no sector leads enough others above the threshold, "
                 "and none is both weakly correlated and calm.")
+
+
+def main() -> None:
+    st.set_page_config(page_title="Sector Ecosystem Model", layout="wide")
+    eco._bw_style()
+    st.navigation([
+        st.Page(ecosystem_page, title="Ecosystem", default=True),
+        st.Page("views/signal_or_noise.py", title="Signal or noise", url_path="signal-or-noise"),
+        st.Page("views/robustness.py", title="Robustness", url_path="robustness"),
+        st.Page("views/pair_explorer.py", title="Pair explorer", url_path="pair-explorer"),
+        st.Page("views/data_health.py", title="Data health", url_path="data-health"),
+    ]).run()
 
 
 main()
