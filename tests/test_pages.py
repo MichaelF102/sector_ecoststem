@@ -31,3 +31,13 @@ def test_pair_explorer_survives_picking_the_other_sector():
     app.selectbox[0].set_value(second).run()
     assert not app.exception
     assert app.selectbox[1].value != second
+
+
+def test_signal_page_flags_exploratory_settings_and_resets():
+    app = run("views/signal_or_noise.py")
+    assert not app.warning
+    app.slider(key="lag").set_value(3).run()
+    assert not app.exception and "Exploratory" in app.warning[0].value
+    app.sidebar.button[0].click().run()
+    assert not app.exception and not app.warning
+    assert app.slider(key="lag").value == eco.BASELINE.lag

@@ -29,6 +29,7 @@ import networkx as nx  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from matplotlib.patches import Patch, Rectangle  # noqa: E402
+from matplotlib.ticker import PercentFormatter  # noqa: E402
 from scipy import stats  # noqa: E402
 
 log = logging.getLogger(__name__)
@@ -70,6 +71,8 @@ MAX_LOST_MONTHS = 12
 MONTHS_PER_YEAR = 12  # monthly data: annualise volatility with sqrt(12)
 BOOTSTRAP_DRAWS = 200
 NULL_DRAWS = 1000  # simulated histories for the null benchmark
+POWER_DRAWS = 500  # simulated histories per planted-leader case
+PLANTED_RHOS = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6)
 SIGNIFICANCE = 0.05
 # The conclusion each robustness row is tested against.
 MAIN_CONCLUSION = "leader and follower counts do not exceed chance at the 5% level"
@@ -590,6 +593,53 @@ def null_benchmark(returns: pd.DataFrame, p: Params = BASELINE, draws: int = NUL
     return pd.DataFrame(rows)
 
 
+def plant_leader(sim: np.ndarray, rho: float, leader: int, followers: np.ndarray, lag: int) -> np.ndarray:
+    """Make ``leader`` lead ``followers`` by ``lag`` months with correlation ``rho``.
+
+    Each follower becomes a mix of the leader's earlier return and its own
+    return; every sector keeps its mean and volatility.
+    """
+    mean, sd = sim.mean(axis=0), sim.std(axis=0)
+    z = (sim - mean) / sd
+    out = z.copy()
+    out[lag:, followers] = rho * z[:-lag, [leader]] + np.sqrt(1 - rho**2) * z[lag:, followers]
+    return out * sd + mean
+
+
+def detection_power(returns: pd.DataFrame, p: Params = BASELINE, draws: int = POWER_DRAWS,
+                    seed: int = SEED) -> pd.DataFrame:
+    """How often the chance test notices a leader that really is there.
+
+    One randomly chosen sector is planted as a leader in months-shuffled
+    histories, and the 5% test on the leader and follower counts is applied.
+    The rows with rho = 0 have no planted leader: they give the false-alarm rate.
+    """
+    null = simulate_null(returns, p, "shuffle", NULL_DRAWS, seed)
+    rng = np.random.default_rng(seed + 1)  # histories independent of the null draws
+    values = returns.values
+    n, k = values.shape
+    ends = [returns.index.get_loc(d) + 1 for d in evaluation_dates(returns, p)]
+    rows = []
+    for n_followers in (p.min_led, k - 1):
+        for rho in PLANTED_RHOS:
+            hits = {"Mean # Leaders": 0, "Mean # Followers": 0}
+            for _ in range(draws):
+                order = rng.permutation(k)
+                sim = plant_leader(values[rng.permutation(n)], rho, order[0], order[1:n_followers + 1], p.lag)
+                found = _grid_stats(_role_grid(sim, ends, p))
+                for stat in hits:
+                    hits[stat] += _p_value(null[stat], found[stat], "upper") < SIGNIFICANCE
+            rows.append({
+                "Sectors Following": n_followers,
+                "Planted rho": rho,
+                "Detected (Leaders)": hits["Mean # Leaders"] / draws,
+                "Detected (Followers)": hits["Mean # Followers"] / draws,
+                "Sample Sectors": k,
+                "Sample Months": n,
+            })
+    return pd.DataFrame(rows)
+
+
 def _agreement(a: pd.DataFrame, b: pd.DataFrame) -> float:
     """Share of common sector-years with the same role in two role matrices."""
     years = [y for y in a.columns if y in b.columns]
@@ -809,16 +859,44 @@ def plot_diversity(div: pd.DataFrame, ax: plt.Axes | None = None) -> plt.Figure:
     return fig
 
 
-def plot_null_histogram(simulated: pd.Series, observed: float, xlabel: str) -> plt.Figure:
-    """Simulated distribution of one role statistic with the observed value marked."""
-    fig, ax = plt.subplots(figsize=(4.2, 3.0))
-    ax.hist(simulated, bins=20, color="0.75", edgecolor="white", linewidth=1)
-    ax.axvline(observed, color="black", linewidth=2)
-    ax.annotate(f"Observed {observed:.2f}", (observed, 1), xycoords=("data", "axes fraction"),
-                xytext=(0, 4), textcoords="offset points", ha="center", va="bottom")
+def plot_null_histogram(simulated: pd.Series, observed: float, xlabel: str, step: float) -> plt.Figure:
+    """Simulated distribution of one role statistic with the observed value marked.
+
+    ``step`` is the gap between neighbouring possible values. Every bar covers
+    the same number of them (one, unless that needs over 30 bars), so uneven
+    grouping cannot create false peaks.
+    """
+    units = np.rint(simulated / step).astype(int)
+    per_bar = int(np.ceil((units.max() - units.min() + 1) / 30))
+    bars = ((units - units.min()) // per_bar).value_counts().sort_index()
+    x = (units.min() + bars.index * per_bar + (per_bar - 1) / 2) * step
+    fig, ax = plt.subplots(figsize=(4.2, 3.4))
+    ax.axvspan(simulated.quantile(0.05), simulated.quantile(0.95), color="0.92", linewidth=0,
+               label="Middle 90% of random histories", zorder=0)
+    ax.bar(x, bars.values, width=0.85 * per_bar * step, color="0.6", zorder=1)
+    ax.axvline(simulated.mean(), color="black", linewidth=1.2, linestyle="--", label="Chance average", zorder=2)
+    ax.axvline(observed, color="black", linewidth=2.5, label="Real history", zorder=3)
     ax.set_xlabel(xlabel)
-    ax.set_ylabel("Simulated histories")
+    ax.set_ylabel("Random histories")
     ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.0), fontsize=8)
+    return fig
+
+
+def plot_detection_power(power: pd.DataFrame, rho: float) -> plt.Figure:
+    """Share of planted leaders noticed, by strength; the chosen strength is marked."""
+    fig, ax = plt.subplots(figsize=(6.4, 3.2))
+    ax.axvline(rho, color="0.85", linewidth=6, zorder=0)
+    styles = (("Leaders", "-", "black", "o"), ("Followers", "--", "white", "s"))
+    for role, line, face, marker in styles:
+        ax.plot(power["Planted rho"], power[f"Detected ({role})"], color="black", linestyle=line, linewidth=2,
+                marker=marker, markersize=7, markerfacecolor=face, label=f"{role} test")
+    ax.set_ylim(-0.03, 1.03)
+    ax.yaxis.set_major_formatter(PercentFormatter(1.0))
+    ax.set_xlabel("Strength of the planted leader (correlation)")
+    ax.set_ylabel("Times noticed")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2)
     return fig
 
 
@@ -960,6 +1038,10 @@ def run(refresh: bool = False) -> None:
     # Null benchmark: are there more roles than chance alone produces?
     save_table(null_benchmark(returns, p), "null_benchmark",
                f"Observed roles against {NULL_DRAWS} simulated histories with no lead-lag links")
+
+    # How strong would a real leader have to be for that test to notice it?
+    save_table(detection_power(returns, p), "detection_power",
+               f"Share of {POWER_DRAWS} simulated histories in which a planted leader is detected at the 5\\% level")
 
     # Robustness
     alt_samples = {}
