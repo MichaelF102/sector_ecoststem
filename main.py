@@ -67,7 +67,9 @@ ROLES = ("Leader", "Follower", "Stabilizer", "Neutral")
 MONTHS_PER_YEAR = 12  # monthly data: annualise volatility with sqrt(12)
 BOOTSTRAP_DRAWS = 200
 NULL_DRAWS = 1000  # simulated histories for the null benchmark
-NULL_DRAWS_ROBUSTNESS = 300  # per row of the robustness table
+SIGNIFICANCE = 0.05
+# The conclusion each robustness row is tested against.
+MAIN_CONCLUSION = "leader and follower counts do not exceed chance at the 5% level"
 SEED = 15  # serial number of the paper
 
 # Black-and-white encodings for figures.
@@ -605,11 +607,13 @@ def robustness_checks(returns: pd.DataFrame, base: Params = BASELINE) -> pd.Data
         rm, _ = annual_roles(returns, p)
         row = _summarise(name, value, rm, base_rm)
         if p not in null_cache:
-            null_cache[p] = simulate_null(returns, p, "shuffle", NULL_DRAWS_ROBUSTNESS)
+            null_cache[p] = simulate_null(returns, p, "shuffle", NULL_DRAWS)
         sim = null_cache[p]
         for stat, short in (("Mean # Leaders", "Leaders"), ("Mean # Followers", "Followers")):
             row[f"Null Mean # {short}"] = sim[stat].mean()
             row[f"p ({short})"] = _p_value(sim[stat], row[stat], "upper")
+        holds = min(row["p (Leaders)"], row["p (Followers)"]) >= SIGNIFICANCE
+        row["Main Conclusion"] = "Holds" if holds else "Does not hold"
         rows.append(row)
         log.info("Robustness %s = %s: %d years", name, value, len(rm.columns))
     return pd.DataFrame(rows)
@@ -852,7 +856,7 @@ def run(refresh: bool = False) -> None:
 
     # Robustness
     rob = robustness_checks(returns, p)
-    save_table(rob, "robustness", "Robustness checks")
+    save_table(rob, "robustness", "Robustness checks. Main conclusion tested: " + MAIN_CONCLUSION.replace("%", "\\%"))
     save_table(lag_consistency(returns, p), "lag_consistency", "Role agreement across lags")
     save_table(leadlag_ci_table(latest, p.lag, p.leader_threshold), "leadlag_ci",
                f"Lead-lag links above threshold with Fisher-z 95\\% intervals, 12 months to {latest_end}")
